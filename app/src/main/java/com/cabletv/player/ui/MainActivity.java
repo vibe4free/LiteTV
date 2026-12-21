@@ -453,10 +453,18 @@ public class MainActivity extends Activity {
                 handleChannelDown();
                 return true;
             case VOLUME_UP:
-                handleVolumeUp();
+                try {
+                    handleVolumeUp();
+                } catch (SecurityException e) {
+                    return false;
+                }
                 return true;
             case VOLUME_DOWN:
-                handleVolumeDown();
+                try {
+                    handleVolumeDown();
+                } catch (SecurityException e) {
+                    return false;
+                }
                 return true;
             case LEFT:
                 handleFocusLeft();
