@@ -31,12 +31,14 @@ public class ChannelRepository {
     private static final String CACHE_FILE = "playlist.m3u";
     private static final int CONNECT_TIMEOUT_MS = 8000;
     private static final int READ_TIMEOUT_MS = 8000;
+    private static final int MAX_REDIRECTS = 5;
     private static final int MAX_PLAYLIST_BYTES = 8 * 1024 * 1024;
 
     private final Context mContext;
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private final List<OnChannelsChangedListener> mListeners = new CopyOnWriteArrayList<>();
     private final AtomicBoolean mLoading = new AtomicBoolean(false);
+    private final AtomicBoolean mReloadPending = new AtomicBoolean(false);
     private final File mCacheFile;
 
     private volatile List<ChannelGroup> mChannels = Collections.emptyList();
@@ -89,17 +91,25 @@ public class ChannelRepository {
     }
 
     public void reload() {
+        mReloadPending.set(true);
         if (!mLoading.compareAndSet(false, true)) {
-            Log.d(TAG, "reload() ignored: a load is already in progress");
+            Log.d(TAG, "reload() queued: a load is already in progress");
             return;
         }
         new Thread(() -> {
             try {
-                loadBlocking();
-            } catch (Throwable t) {
-                Log.e(TAG, "Unexpected error loading channels", t);
+                while (mReloadPending.getAndSet(false)) {
+                    try {
+                        loadBlocking();
+                    } catch (Throwable t) {
+                        Log.e(TAG, "Unexpected error loading channels", t);
+                    }
+                }
             } finally {
                 mLoading.set(false);
+            }
+            if (mReloadPending.get()) {
+                reload();
             }
         }, "channel-reload").start();
     }
@@ -208,27 +218,39 @@ public class ChannelRepository {
     }
 
     private String loadFromUrl(String urlString) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(urlString).openConnection();
-        try {
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            connection.setReadTimeout(READ_TIMEOUT_MS);
-            connection.setInstanceFollowRedirects(true);
-            if (connection instanceof javax.net.ssl.HttpsURLConnection) {
-                // The updater and the guide already extend the trust store for old Android
-                // releases; a playlist served from a modern host needs the same treatment, or the
-                // download fails on a certificate the device has never heard of.
-                com.cabletv.player.util.TlsCompat.applyTo(
-                        (javax.net.ssl.HttpsURLConnection) connection);
+        String current = urlString;
+        for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
+            URL url = new URL(current);
+            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+            try {
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                connection.setReadTimeout(READ_TIMEOUT_MS);
+                // Followed by hand so http -> https redirects work and every HTTPS hop gets the
+                // extended trust store on older Android releases.
+                connection.setInstanceFollowRedirects(false);
+                if (connection instanceof javax.net.ssl.HttpsURLConnection) {
+                    com.cabletv.player.util.TlsCompat.applyTo(
+                            (javax.net.ssl.HttpsURLConnection) connection);
+                }
+                int code = connection.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String location = connection.getHeaderField("Location");
+                    if (location == null || location.isEmpty()) {
+                        throw new IOException("Redirect without a location from " + current);
+                    }
+                    current = new URL(url, location).toString();
+                    continue;
+                }
+                if (code != HttpURLConnection.HTTP_OK) {
+                    throw new IOException("HTTP " + code);
+                }
+                return decode(readAll(connection.getInputStream()));
+            } finally {
+                connection.disconnect();
             }
-            int code = connection.getResponseCode();
-            if (code != HttpURLConnection.HTTP_OK) {
-                throw new IOException("HTTP " + code);
-            }
-            return decode(readAll(connection.getInputStream()));
-        } finally {
-            connection.disconnect();
         }
+        throw new IOException("Too many redirects for " + urlString);
     }
 
     private String readFileQuietly(File file) {

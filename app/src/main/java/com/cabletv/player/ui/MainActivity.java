@@ -368,13 +368,12 @@ public class MainActivity extends Activity {
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
         // The web page's settings arrive through AppConfig's change bus, the same path the
-        // settings panel uses. Only the uploaded playlist file needs a direct callback, because
-        // the file is written before its path is stored.
+        // settings panel uses. Routing the uploaded file callback through the same debounced
+        // bus guarantees a new file placed at the existing slot path still triggers exactly one
+        // reload rather than two back-to-back.
         ConfigWebServer.setConfigChangeListener(newPath -> {
-            Log.d(TAG, "Uploaded playlist stored, reloading channels");
-            if (mChannelRepository != null) {
-                mChannelRepository.reload();
-            }
+            Log.d(TAG, "Uploaded playlist stored, queueing channel reload");
+            onSettingsChanged(java.util.Collections.singleton("app_m3u_file_path"));
         });
         if (AppConfig.isWebServerEnabled()) {
             ConfigWebServer.startServer(this);
@@ -2029,13 +2028,11 @@ public class MainActivity extends Activity {
                 mEpgManager.loadEpg(current);
             }
         }
-        if (keys.contains(AppConfig.SIDEBAR_OPACITY_KEY)) {
-            if (mChannelListComponent != null) {
-                mChannelListComponent.applyOpacity();
-            }
-            if (mTimeShiftBar != null) {
-                mTimeShiftBar.applyOpacity();
-            }
+        if (AppConfig.affectsDisplay(keys) && mChannelListComponent != null) {
+            mChannelListComponent.refreshDisplaySettings();
+        }
+        if (AppConfig.affectsOpacity(keys) && mTimeShiftBar != null) {
+            mTimeShiftBar.applyOpacity();
         }
         updateCatchupBadge();
     }

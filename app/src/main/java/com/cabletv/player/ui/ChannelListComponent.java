@@ -297,6 +297,17 @@ public class ChannelListComponent extends FrameLayout implements IControlCompone
         }
     }
 
+    /** Re-reads display preferences (opacity, EPG subtitle toggle, replay badges) in place. */
+    public void refreshDisplaySettings() {
+        applyOpacity();
+        if (mAdapter != null) {
+            mAdapter.notifyDataSetChanged();
+        }
+        if (mProgramAdapterRef != null) {
+            mProgramAdapterRef.notifyDataSetChanged();
+        }
+    }
+
     public void setEpgManager(EpgManager epgManager) {
         mEpgManager = epgManager;
         mAdapter.setEpgManager(epgManager);

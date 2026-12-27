@@ -271,4 +271,15 @@ public class SettingsPanelTest {
 
         assertEquals("OK must flip the switch", !before, toggle.isChecked());
     }
+
+    @Test
+    public void selectLanIpv4_prefersSiteLocalIpv4ForEthernetConnectedTv() throws Exception {
+        java.util.List<java.net.InetAddress> addrs = java.util.Arrays.asList(
+                java.net.InetAddress.getByName("127.0.0.1"),
+                java.net.InetAddress.getByName("::1"),
+                java.net.InetAddress.getByName("169.254.1.10"),
+                java.net.InetAddress.getByName("192.168.50.88")
+        );
+        assertEquals("192.168.50.88", SettingsPanel.selectLanIpv4(addrs));
+    }
 }

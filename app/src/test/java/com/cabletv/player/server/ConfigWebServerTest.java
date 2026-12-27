@@ -440,6 +440,24 @@ public class ConfigWebServerTest {
         assertEquals("HTTP_NOT_FOUND", failed.get("update_error").getAsString());
     }
 
+    @Test
+    public void epgAndM3uUrlPost_allowClearingToEmptyString() throws Exception {
+        AppConfig.setEpgUrl("http://example.com/epg.xml");
+        AppConfig.setM3uUrl("http://example.com/list.m3u");
+
+        String[] epgRes = request("POST", "/config/epg-url",
+                "Content-Type: application/x-www-form-urlencoded\r\n", "epg_url=");
+        assertEquals("200", epgRes[0]);
+        assertTrue(epgRes[1].contains("\"success\":true"));
+        assertEquals("", AppConfig.getEpgUrl());
+
+        String[] m3uRes = request("POST", "/config/m3u-url",
+                "Content-Type: application/x-www-form-urlencoded\r\n", "m3u_url=");
+        assertEquals("200", m3uRes[0]);
+        assertTrue(m3uRes[1].contains("\"success\":true"));
+        assertEquals("", AppConfig.getM3uUrl());
+    }
+
     private static final String SHA = "00112233445566778899aabbccddeeff"
             + "00112233445566778899aabbccddeeff";
 }

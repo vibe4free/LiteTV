@@ -61,6 +61,13 @@ public class AppConfig {
         return keys.contains(SIDEBAR_OPACITY_KEY);
     }
 
+    /** Whether a change to these keys affects how the channel or programme list is drawn. */
+    public static boolean affectsDisplay(java.util.Set<String> keys) {
+        return keys.contains(SIDEBAR_OPACITY_KEY)
+                || keys.contains(EPG_DISPLAY_KEY)
+                || keys.contains(CATCHUP_BADGE_KEY);
+    }
+
     private static <T> T read(String key, T defaultValue) {
         return sStore.get(key, defaultValue);
     }

@@ -918,16 +918,66 @@ public class SettingsPanel extends android.widget.FrameLayout implements UpdateM
                     .getSystemService(Context.WIFI_SERVICE);
             if (wifiManager != null && wifiManager.isWifiEnabled()) {
                 int ipInt = wifiManager.getConnectionInfo().getIpAddress();
-                return String.format("%d.%d.%d.%d",
-                        (ipInt & 0xff),
-                        (ipInt >> 8 & 0xff),
-                        (ipInt >> 16 & 0xff),
-                        (ipInt >> 24 & 0xff));
+                if (ipInt != 0) {
+                    return String.format(java.util.Locale.US, "%d.%d.%d.%d",
+                            (ipInt & 0xff),
+                            (ipInt >> 8 & 0xff),
+                            (ipInt >> 16 & 0xff),
+                            (ipInt >> 24 & 0xff));
+                }
             }
         } catch (Exception e) {
             Log.w(TAG, "Cannot read the Wi-Fi address", e);
         }
+        // Televisions and set-top boxes are often plugged into Ethernet with Wi-Fi off (or
+        // unconnected); fall back to the active network interfaces rather than showing 127.0.0.1.
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> interfaces =
+                    java.net.NetworkInterface.getNetworkInterfaces();
+            List<java.net.InetAddress> candidates = new java.util.ArrayList<>();
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                java.net.NetworkInterface nif = interfaces.nextElement();
+                if (!nif.isUp() || nif.isLoopback()) {
+                    continue;
+                }
+                java.util.Enumeration<java.net.InetAddress> addrs = nif.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    candidates.add(addrs.nextElement());
+                }
+            }
+            String lanIp = selectLanIpv4(candidates);
+            if (lanIp != null) {
+                return lanIp;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Cannot enumerate network interfaces", e);
+        }
         return "127.0.0.1";
+    }
+
+    /**
+     * Picks a non-loopback IPv4 address for the LAN display, preferring site-local (RFC 1918)
+     * addresses over other routable interfaces.
+     */
+    static String selectLanIpv4(Iterable<java.net.InetAddress> addresses) {
+        if (addresses == null) {
+            return null;
+        }
+        String fallback = null;
+        for (java.net.InetAddress addr : addresses) {
+            if (!(addr instanceof java.net.Inet4Address)
+                    || addr.isLoopbackAddress()
+                    || addr.isLinkLocalAddress()) {
+                continue;
+            }
+            if (addr.isSiteLocalAddress()) {
+                return addr.getHostAddress();
+            }
+            if (fallback == null) {
+                fallback = addr.getHostAddress();
+            }
+        }
+        return fallback;
     }
 
     @Override

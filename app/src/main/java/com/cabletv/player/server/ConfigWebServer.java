@@ -290,8 +290,8 @@ public class ConfigWebServer {
         try {
             Map<String, String> params = parseFormData(body);
             String m3uUrl = params.get("m3u_url");
-            if (m3uUrl != null && !m3uUrl.isEmpty()) {
-                AppConfig.setM3uUrl(m3uUrl);
+            if (m3uUrl != null) {
+                AppConfig.setM3uUrl(m3uUrl.trim());
                 JsonObject json = new JsonObject();
                 json.addProperty("success", true);
                 json.addProperty("message", "M3U URL saved");
@@ -310,8 +310,8 @@ public class ConfigWebServer {
         try {
             Map<String, String> params = parseFormData(body);
             String epgUrl = params.get("epg_url");
-            if (epgUrl != null && !epgUrl.isEmpty()) {
-                AppConfig.setEpgUrl(epgUrl);
+            if (epgUrl != null) {
+                AppConfig.setEpgUrl(epgUrl.trim());
                 JsonObject json = new JsonObject();
                 json.addProperty("success", true);
                 json.addProperty("message", "EPG URL saved");
