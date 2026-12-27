@@ -141,6 +141,8 @@ public class MainActivity extends Activity {
     /** Fires once if the key is still down: that is a hold, so the seek accelerates. */
     private final Runnable mSeekLongPressRunnable = this::startSeekAcceleration;
     private boolean mOkLongPressFired = false;
+    /** Latched once firmware denies AudioManager.adjustStreamVolume (MiTV Android 5.1.1, issue #15). */
+    private boolean mDelegateVolumeKeysToSystem = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -452,11 +454,9 @@ public class MainActivity extends Activity {
                 handleChannelDown();
                 return true;
             case VOLUME_UP:
-                handleVolumeUp();
-                return true;
+                return handleVolumeUp() || super.dispatchKeyEvent(event);
             case VOLUME_DOWN:
-                handleVolumeDown();
-                return true;
+                return handleVolumeDown() || super.dispatchKeyEvent(event);
             case LEFT:
                 handleFocusLeft();
                 return true;
@@ -1467,21 +1467,48 @@ public class MainActivity extends Activity {
         playChannel(mCurrentChannelIndex);
     }
 
-    private void handleVolumeUp() {
-        AudioManager audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (audioManager != null) {
-            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                    AudioManager.ADJUST_RAISE,
-                    AudioManager.FLAG_SHOW_UI);
-        }
+    private boolean handleVolumeUp() {
+        return handleVolume(AudioManager.ADJUST_RAISE);
     }
 
-    private void handleVolumeDown() {
+    private boolean handleVolumeDown() {
+        return handleVolume(AudioManager.ADJUST_LOWER);
+    }
+
+    private boolean handleVolume(int direction) {
+        if (mDelegateVolumeKeysToSystem) {
+            return false;
+        }
         AudioManager audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (audioManager != null) {
+        if (audioManager == null) {
+            return false;
+        }
+        if (!adjustMusicVolume(audioManager, direction)) {
+            mDelegateVolumeKeysToSystem = true;
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Adjusts media volume directly, returning false when the firmware denies cross-user
+     * {@code AudioManager.adjustStreamVolume} (seen on MiTV Android 5.1.1, issue #15) or when
+     * {@code AudioManager} is unavailable so the caller can delegate to
+     * {@code super.dispatchKeyEvent}. Package-visible for unit testing.
+     */
+    static boolean adjustMusicVolume(AudioManager audioManager, int direction) {
+        if (audioManager == null) {
+            return false;
+        }
+        try {
             audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                    AudioManager.ADJUST_LOWER,
+                    direction,
                     AudioManager.FLAG_SHOW_UI);
+            return true;
+        } catch (SecurityException e) {
+            Log.w(TAG, "adjustStreamVolume denied for direction=" + direction
+                    + ", delegating volume key to system", e);
+            return false;
         }
     }
 
