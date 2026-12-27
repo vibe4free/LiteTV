@@ -30,6 +30,10 @@ APP_VERSION_CODE=1
 # 应用版本名
 APP_VERSION_NAME=1.0.0
 
+# AndroidX 与 Jetifier（AGP 8.2 + AndroidX / Hawk 必需）
+android.useAndroidX=true
+android.enableJetifier=true
+
 # 其他 Gradle 配置
 org.gradle.jvmargs=-Xmx2048m
 org.gradle.parallel=true

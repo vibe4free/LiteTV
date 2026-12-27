@@ -1,0 +1,331 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Version name without leading v (e.g. 1.8.0)'
+        required: true
+        type: string
+      version_code:
+        description: 'Positive integer Android versionCode (e.g. 14)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Dry run (throwaway keystore, skip publishing GitHub Release)'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Verify & Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release metadata and signing mode
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          VAR_APP_VERSION_CODE: ${{ vars.APP_VERSION_CODE }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          # Check secret completeness via env vars (never interpolate secrets in shell scripts).
+          has_keystore=false
+          if [ -n "${RELEASE_KEYSTORE_BASE64:-}" ]; then
+            if [ -z "${RELEASE_KEYSTORE_PASSWORD:-}" ] || [ -z "${RELEASE_KEY_ALIAS:-}" ] || [ -z "${RELEASE_KEY_PASSWORD:-}" ]; then
+              echo "::error::RELEASE_KEYSTORE_BASE64 is set, but one or more of RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD are missing."
+              exit 1
+            fi
+            has_keystore=true
+          fi
+
+          if [ "${INPUT_DRY_RUN:-}" = "true" ] || [ "$has_keystore" != "true" ]; then
+            is_dry_run=true
+          else
+            is_dry_run=false
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            version_name="${INPUT_VERSION_NAME#v}"
+            version_code="${INPUT_VERSION_CODE}"
+            release_tag="v${version_name}"
+          else
+            release_tag="$REF_NAME"
+            version_name="${REF_NAME#v}"
+            if [ -n "${VAR_APP_VERSION_CODE:-}" ]; then
+              version_code="${VAR_APP_VERSION_CODE}"
+            elif [ "$is_dry_run" = "true" ]; then
+              version_code="1"
+              echo "::notice::APP_VERSION_CODE repository variable not set; using dry-run fallback versionCode=1."
+            else
+              echo "::error::Repository variable APP_VERSION_CODE must be set for real tag releases."
+              exit 1
+            fi
+          fi
+
+          if [ -z "$version_name" ] || ! [[ "$version_name" =~ ^[0-9A-Za-z._-]+$ ]]; then
+            echo "::error::Invalid version_name: '$version_name'"
+            exit 1
+          fi
+          if ! [[ "$version_code" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid version_code (must be a positive integer): '$version_code'"
+            exit 1
+          fi
+
+          should_publish=false
+          if [ "$EVENT_NAME" = "push" ] && [[ "$REF_NAME" == v* ]] && [ "$has_keystore" = "true" ] && [ "$is_dry_run" = "false" ]; then
+            should_publish=true
+          fi
+
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "has_keystore=$has_keystore" >> "$GITHUB_OUTPUT"
+          echo "is_dry_run=$is_dry_run" >> "$GITHUB_OUTPUT"
+          echo "should_publish=$should_publish" >> "$GITHUB_OUTPUT"
+
+          echo "Resolved release metadata: tag=$release_tag versionName=$version_name versionCode=$version_code has_keystore=$has_keystore is_dry_run=$is_dry_run should_publish=$should_publish"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare signing keystore and gradle.properties
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          IS_DRY_RUN: ${{ steps.meta.outputs.is_dry_run }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+
+          if [ "$IS_DRY_RUN" = "false" ]; then
+            echo "Using real release signing keystore from secrets."
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            store_password="$RELEASE_KEYSTORE_PASSWORD"
+            key_alias="$RELEASE_KEY_ALIAS"
+            key_password="$RELEASE_KEY_PASSWORD"
+          else
+            echo "::notice::Dry-run mode active: generating temporary throwaway keystore in RUNNER_TEMP."
+            throwaway_pass="litetv-ci-throwaway"
+            keytool -genkeypair -noprompt \
+              -keystore "$KEYSTORE_PATH" \
+              -keyalg RSA -keysize 2048 -validity 30 \
+              -alias ci-throwaway \
+              -storepass "$throwaway_pass" \
+              -keypass "$throwaway_pass" \
+              -dname "CN=LiteTV CI Throwaway, O=LiteTV, C=US"
+            store_password="$throwaway_pass"
+            key_alias="ci-throwaway"
+            key_password="$throwaway_pass"
+          fi
+
+          {
+            echo "android.useAndroidX=true"
+            echo "android.enableJetifier=true"
+            echo "org.gradle.jvmargs=-Xmx2048m"
+            echo "org.gradle.parallel=true"
+            echo "APP_VERSION_CODE=${VERSION_CODE}"
+            echo "APP_VERSION_NAME=${VERSION_NAME}"
+            echo "RELEASE_KEYSTORE_PATH=${KEYSTORE_PATH}"
+            echo "RELEASE_KEYSTORE_PASSWORD=${store_password}"
+            echo "RELEASE_KEY_ALIAS=${key_alias}"
+            echo "RELEASE_KEY_PASSWORD=${key_password}"
+          } > gradle.properties
+
+      - name: Build release APKs
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Stage, rename, and verify APKs
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+
+          STAGE_DIR="$RUNNER_TEMP/release-assets"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
+            echo "::error::Android SDK build-tools directory not found (ANDROID_HOME=${ANDROID_HOME:-}, ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-})."
+            exit 1
+          fi
+
+          AAPT2="$(find "$SDK_ROOT/build-tools" -maxdepth 2 -name aapt2 -type f | sort -V | tail -n 1)"
+          if [ -z "$AAPT2" ]; then
+            echo "::error::aapt2 binary not found under $SDK_ROOT/build-tools."
+            exit 1
+          fi
+          echo "Using aapt2: $AAPT2"
+
+          ABIS=(arm64-v8a armeabi-v7a x86_64 x86)
+          for abi in "${ABIS[@]}"; do
+            src="app/build/outputs/apk/release/app-${abi}-release.apk"
+            dst="${STAGE_DIR}/LiteTV-v${VERSION_NAME}-${abi}.apk"
+            if [ ! -f "$src" ]; then
+              echo "::error::Expected APK not found: $src"
+              exit 1
+            fi
+            cp "$src" "$dst"
+
+            echo "=== Verifying $(basename "$dst") ==="
+            verify_out="$(jarsigner -verify "$dst" 2>&1)"
+            echo "$verify_out"
+            if ! grep -q "jar verified\." <<< "$verify_out"; then
+              echo "::error::jarsigner verification failed for $dst"
+              exit 1
+            fi
+
+            badging="$("$AAPT2" dump badging "$dst")"
+            pkg_line="$(grep -m 1 "^package:" <<< "$badging")"
+            echo "$pkg_line"
+            expected="name='com.cabletv.player' versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'"
+            if ! grep -Fq "$expected" <<< "$pkg_line"; then
+              echo "::error::Unexpected APK metadata for $dst: expected [$expected], got [$pkg_line]"
+              exit 1
+            fi
+          done
+
+          echo "=== Generating update.json ==="
+          scripts/make-update-json.sh "${VERSION_NAME}" "${VERSION_CODE}" "${STAGE_DIR}" "${RELEASE_TAG}"
+
+          echo "=== Validating update.json ==="
+          STAGE_DIR="$STAGE_DIR" VERSION_NAME="$VERSION_NAME" VERSION_CODE="$VERSION_CODE" RELEASE_TAG="$RELEASE_TAG" \
+          python3 - <<'PY'
+          import hashlib, json, os, sys
+
+          stage = os.environ["STAGE_DIR"]
+          version_name = os.environ["VERSION_NAME"]
+          version_code = int(os.environ["VERSION_CODE"])
+          release_tag = os.environ["RELEASE_TAG"]
+          manifest_path = os.path.join(stage, "update.json")
+
+          with open(manifest_path, encoding="utf-8") as f:
+              data = json.load(f)
+
+          assert data.get("versionName") == version_name, f"versionName mismatch: {data.get('versionName')} != {version_name}"
+          assert data.get("versionCode") == version_code, f"versionCode mismatch: {data.get('versionCode')} != {version_code}"
+          assert isinstance(data.get("minVersionCode"), int), "minVersionCode must be int"
+          assert isinstance(data.get("changelog"), list), "changelog must be list"
+          assert data.get("releaseUrl", "").endswith(f"/releases/tag/{release_tag}"), f"unexpected releaseUrl: {data.get('releaseUrl')}"
+
+          expected_abis = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
+          variants = data.get("variants")
+          assert isinstance(variants, dict), "variants must be dict"
+          assert set(variants.keys()) == set(expected_abis), f"unexpected ABIs: {sorted(variants.keys())}"
+
+          for abi in expected_abis:
+              entry = variants[abi]
+              filename = f"LiteTV-v{version_name}-{abi}.apk"
+              apk_path = os.path.join(stage, filename)
+              assert os.path.isfile(apk_path), f"missing APK: {apk_path}"
+
+              actual_size = os.path.getsize(apk_path)
+              h = hashlib.sha256()
+              with open(apk_path, "rb") as af:
+                  for chunk in iter(lambda: af.read(1024 * 1024), b""):
+                      h.update(chunk)
+              actual_sha = h.hexdigest()
+
+              assert entry["size"] == actual_size, f"{abi} size mismatch: {entry['size']} != {actual_size}"
+              assert entry["sha256"] == actual_sha, f"{abi} sha256 mismatch: {entry['sha256']} != {actual_sha}"
+              expected_suffix = f"/releases/download/{release_tag}/{filename}"
+              assert entry["url"].endswith(expected_suffix), f"{abi} unexpected url: {entry['url']}"
+              print(f"OK {abi}: {actual_size} bytes, sha256={actual_sha}")
+
+          print("update.json validation passed.")
+          print(json.dumps(data, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.meta.outputs.release_tag }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/release-assets/LiteTV-v*.apk
+            ${{ runner.temp }}/release-assets/update.json
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" gradle.properties
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          STAGE_DIR="$RUNNER_TEMP/release-assets"
+          gh release create "$RELEASE_TAG" \
+            --title "LiteTV ${RELEASE_TAG}" \
+            --generate-notes \
+            "${STAGE_DIR}"/LiteTV-v"${VERSION_NAME}"-*.apk \
+            "${STAGE_DIR}/update.json"
+
+      - name: Write job summary
+        if: always()
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          IS_DRY_RUN: ${{ steps.meta.outputs.is_dry_run }}
+          HAS_KEYSTORE: ${{ steps.meta.outputs.has_keystore }}
+          SHOULD_PUBLISH: ${{ steps.meta.outputs.should_publish }}
+        run: |
+          {
+            echo "## Release Workflow Summary"
+            echo ""
+            echo "| Field | Value |"
+            echo "|-------|-------|"
+            echo "| Tag | \`${RELEASE_TAG:-n/a}\` |"
+            echo "| versionName | \`${VERSION_NAME:-n/a}\` |"
+            echo "| versionCode | \`${VERSION_CODE:-n/a}\` |"
+            echo "| Signing secrets configured | \`${HAS_KEYSTORE:-false}\` |"
+            echo "| Dry-run mode | \`${IS_DRY_RUN:-true}\` |"
+            echo "| GitHub Release published | \`${SHOULD_PUBLISH:-false}\` |"
+            if [ "${SHOULD_PUBLISH:-false}" != "true" ]; then
+              echo ""
+              echo "> **Skipped creating a GitHub Release** (dry-run mode or signing secrets not configured). Built APKs and \`update.json\` were verified and uploaded as workflow artifacts."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
