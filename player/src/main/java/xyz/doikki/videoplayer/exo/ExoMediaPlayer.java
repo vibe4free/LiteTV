@@ -220,12 +220,17 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
      * {@code maxBufferMs} (12s) gives 4K feeds room to ride out network bursts. The previous
      * 200/500ms thresholds started playback with barely any buffer, which showed up as constant
      * rebuffering.
+     * <p>{@code prioritizeTimeOverSizeThresholds} must stay {@code false}: when software decoding
+     * or a slow device falls behind a live MPEG-TS stream, prioritizing time ignored the byte cap
+     * and kept allocating 64 KB chunks in {@code SampleDataQueue} until hitting a 192 MB OOM/ANR
+     * on Android 14. Setting {@code targetBufferBytes} to 16 MB gives 4K bursts room while keeping
+     * memory strictly bounded.
      */
     public static LoadControl createDefaultLoadControl() {
         return new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(1_500, 12_000, 500, 1_500)
-                .setTargetBufferBytes(8 * 1024 * 1024)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                .setTargetBufferBytes(16 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .setBackBuffer(0, false)
                 .build();
     }
