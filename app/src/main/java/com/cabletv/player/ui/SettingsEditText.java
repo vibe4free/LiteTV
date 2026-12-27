@@ -13,6 +13,7 @@ import android.widget.EditText;
  * to close. {@link #onKeyPreIme} runs before the input method does, which makes one press close
  * the keyboard and leave the field at the same time.
  */
+@android.annotation.SuppressLint("AppCompatCustomView")
 public class SettingsEditText extends EditText {
 
     /** Told when BACK is pressed while this field has the keyboard. */

@@ -1,11 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    package="com.cabletv.player">
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
     <!--
         Reading a playlist the user copied onto the device. Android 10 and older need the legacy
         storage permission; on Android 11+ the same job needs all-files access, because scoped
@@ -46,6 +52,7 @@
             android:name=".ui.MainActivity"
             android:exported="true"
             android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|uiMode|orientation|screenSize|screenLayout"
             android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

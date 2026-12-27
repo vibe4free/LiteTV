@@ -13,6 +13,7 @@ import com.cabletv.player.R;
  * Centred one-line message shown over the video: buffering, reconnect progress, or a
  * playback failure. Without it a dead stream just looks like a black screen.
  */
+@android.annotation.SuppressLint("AppCompatCustomView")
 public class PlaybackStatusView extends TextView {
 
     public PlaybackStatusView(@NonNull Context context) {

@@ -35,8 +35,6 @@ public class MainActivity extends Activity {
     private static final String TAG = "MainActivity";
     /** The request code the settings panel uses for the system document picker. */
     private static final int REQUEST_PICK_M3U_FILE = 1001;
-    /** Left inset the playback strip needs while the replay badge is on screen. */
-    private static final int BADGE_INSET_DP = 52;
 
     private VideoView mVideoView;
     private ChannelRepository mChannelRepository;
@@ -65,7 +63,6 @@ public class MainActivity extends Activity {
     private int mCurrentChannelIndex = 0;
     private long mLastChannelSwitchTime = 0;
     private boolean mChannelListVisible = false;
-    private boolean mIsInitialLoad = true;
     private static final long CHANNEL_SWITCH_DEBOUNCE_MS = 250;
 
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
@@ -231,7 +228,9 @@ public class MainActivity extends Activity {
 
             @Override
             public void requestStoragePermission(String[] permissions, int requestCode) {
-                requestPermissions(permissions, requestCode);
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                    requestPermissions(permissions, requestCode);
+                }
             }
 
             @Override
@@ -311,7 +310,6 @@ public class MainActivity extends Activity {
                 // reload happens when the playlist itself changes (edited source, merge switch,
                 // web page), and jumping to the first channel there left the viewer on a
                 // different programme than the one they were watching.
-                mIsInitialLoad = false;
                 String playingUrl = AppConfig.getLastChannelUrl();
                 int restored = mChannelRepository.findChannelIndex(playingUrl);
                 mCurrentChannelIndex = restored >= 0 ? restored : 0;
@@ -380,13 +378,6 @@ public class MainActivity extends Activity {
         if (AppConfig.isWebServerEnabled()) {
             ConfigWebServer.startServer(this);
         }
-    }
-
-    @Override
-    public boolean dispatchTouchEvent(MotionEvent event) {
-        // Diagnostics for the reported "touch does nothing on phones": log the first DOWN only,
-        // so a stream of MOVEs does not flood the log.
-        return super.dispatchTouchEvent(event);
     }
 
     public boolean dispatchKeyEvent(KeyEvent event) {
