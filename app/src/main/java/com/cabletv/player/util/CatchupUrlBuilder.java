@@ -56,6 +56,8 @@ public final class CatchupUrlBuilder {
             }
             if (template.startsWith("?") && base.contains("?")) {
                 template = "&" + template.substring(1);
+            } else if (template.startsWith("&") && !base.contains("?")) {
+                template = "?" + template.substring(1);
             }
             url = base + template;
         } else {

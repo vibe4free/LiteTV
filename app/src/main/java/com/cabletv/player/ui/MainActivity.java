@@ -96,8 +96,8 @@ public class MainActivity extends Activity {
     private static final long CATCHUP_MAX_REWIND_MS = 3 * 60 * 60 * 1000L;
     /** How far back a replay reaches when the guide knows nothing about the channel. */
     private static final long NO_GUIDE_LOOKBACK_MS = 2 * 60 * 60 * 1000L;
-    /** How far past "now" a still-airing programme's window may extend before the server catches up. */
-    private static final long CATCHUP_LIVE_TAIL_MS = 8 * 60 * 60 * 1000L;
+    /** Fallback playseek window past the playhead when no EPG programme covers it. */
+    static final long CATCHUP_LIVE_TAIL_MS = 2 * 60 * 60 * 1000L;
     private final Runnable mCatchupSeekHideRunnable = this::hideCatchupSeekIndicator;
 
     /** How long the digits typed on the remote stay on screen before they tune a channel. */
@@ -577,13 +577,11 @@ public class MainActivity extends Activity {
 
     /** Rewinds straight from the live bar to the given time (回看 at that moment). */
     private void enterCatchupFromLive(Channel channel, long targetMs) {
-        long now = System.currentTimeMillis();
-        // The window runs to the live edge plus a tail, so a replay can be wound forward again
-        // without another round trip, and it starts far enough back to hold the preceding
-        // programmes: stepping back past this programme's start must keep going.
-        long end = now + CATCHUP_LIVE_TAIL_MS;
+        // Resolve the covering programme first so the playseek window uses its real stop time
+        // instead of extending hours into the future.
         long start = catchupWindowStart(channel, targetMs);
         EpgManager.Program program = programAt(channel, targetMs);
+        long end = catchupWindowEnd(program, targetMs);
         if (program == null) {
             // No guide: replay a fixed window from the drop point.
             program = new EpgManager.Program(channel.name, targetMs, end);
@@ -641,6 +639,21 @@ public class MainActivity extends Activity {
         }
         // Never start after the playhead: the window has to contain it.
         return Math.min(earliest, targetMs);
+    }
+
+    /**
+     * The right edge of the {@code playseek} window sent to the catchup server.
+     *
+     * <p>Honours the EPG programme's stop time whenever one covers the playhead (both completed
+     * programmes and the programme currently on air), rather than requesting a blanket multi-hour
+     * tail into the future that IPTV RTSP servers reject (e.g. RTSP 562). Falls back to a modest
+     * window past the playhead only when there is no covering guide entry.
+     */
+    static long catchupWindowEnd(EpgManager.Program program, long playheadMs) {
+        if (program != null && program.endTime > playheadMs) {
+            return program.endTime;
+        }
+        return playheadMs + CATCHUP_LIVE_TAIL_MS;
     }
 
     /** The programme covering a moment, or null when the guide does not reach that far. */
@@ -739,6 +752,7 @@ public class MainActivity extends Activity {
             active = false;
             channel = null;
             program = null;
+            streamStartMs = 0;
             playheadMs = 0;
             windowStartMs = 0;
             windowEndMs = 0;
@@ -1158,8 +1172,8 @@ public class MainActivity extends Activity {
         if (start >= now) {
             start = now - CATCHUP_SEEK_STEP_MS; // never ask for a window that starts in the future
         }
-        startCatchup(channel, start, catchupWindowStart(channel, start),
-                now + CATCHUP_LIVE_TAIL_MS, program);
+        long end = catchupWindowEnd(program, start);
+        startCatchup(channel, start, catchupWindowStart(channel, start), end, program);
     }
 
     /**
@@ -1178,9 +1192,11 @@ public class MainActivity extends Activity {
         }
         // No EPG: rewind a fixed amount from "now" so the viewer can still step back.
         long now = System.currentTimeMillis();
+        long playhead = now - CATCHUP_REWIND_MS;
+        long end = catchupWindowEnd(null, playhead);
         EpgManager.Program synthetic = new EpgManager.Program(
-                channel.name, now - CATCHUP_REWIND_MS, now + CATCHUP_LIVE_TAIL_MS);
-        startCatchup(channel, synthetic.startTime, synthetic.startTime, synthetic.endTime,
+                channel.name, playhead, end);
+        startCatchup(channel, synthetic.startTime, synthetic.startTime, end,
                 synthetic);
     }
 
@@ -1269,19 +1285,19 @@ public class MainActivity extends Activity {
         if (target == mCatchup.streamStartMs && mCatchup.streamStartMs > 0) {
             return;
         }
-        mCatchup.playheadMs = target;
-        mCatchup.streamStartMs = target;
         // Stepping into the programme next door makes that one the replay being watched, so the
         // name on screen and the guide focus follow the playhead.
         EpgManager.Program covering = programAt(mCatchup.channel, target);
-        if (covering != null) {
-            mCatchup.program = covering;
-        }
-        String url = CatchupUrlBuilder.buildUrl(mCatchup.channel, target,
-                Math.max(mCatchup.windowEndMs, now + CATCHUP_LIVE_TAIL_MS));
+        EpgManager.Program activeProgram = covering != null ? covering : mCatchup.program;
+        long end = catchupWindowEnd(activeProgram, target);
+        String url = CatchupUrlBuilder.buildUrl(mCatchup.channel, target, end);
         if (url == null) {
             return;
         }
+        mCatchup.playheadMs = target;
+        mCatchup.streamStartMs = target;
+        mCatchup.program = activeProgram;
+        mCatchup.windowEndMs = Math.max(end, target);
         Log.i(TAG, "Catchup seek to +" + ((mCatchup.playheadMs - mCatchup.program.startTime) / 1000) + "s");
         runOnUiThread(() -> {
             mVideoView.switchUrl(url, mCatchup.channel.headers);
