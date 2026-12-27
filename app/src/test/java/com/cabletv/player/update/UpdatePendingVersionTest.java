@@ -101,4 +101,25 @@ public class UpdatePendingVersionTest {
         assertEquals(UpdateState.UP_TO_DATE,
                 UpdateManager.restoreVerifiedDownload(UpdateStatus.upToDate(manifest, 1L), mContext).state);
     }
+
+    @Test
+    public void checkNowAndWait_discardsStaleResultWhenStateAdvancesMidCheck() throws Exception {
+        final File apk = writeApk();
+        final UpdateManager[] holder = new UpdateManager[1];
+        UpdateChecker slowChecker = new UpdateChecker(url -> {
+            // Simulate a newer state (READY) being published while the network check is in flight.
+            AppConfig.setUpdatePendingVersion(99);
+            AppConfig.setUpdatePendingName("9.9.9");
+            holder[0].scheduleStartupCheck(mContext);
+            throw new java.io.IOException("slow check failed late");
+        });
+        UpdateManager manager = new UpdateManager(slowChecker);
+        holder[0] = manager;
+
+        UpdateStatus result = manager.checkNowAndWait(mContext);
+        assertEquals("a late-finishing check must not overwrite a newer READY state",
+                UpdateState.READY, result.state);
+        assertEquals(UpdateState.READY, manager.getStatus().state);
+        apk.delete();
+    }
 }

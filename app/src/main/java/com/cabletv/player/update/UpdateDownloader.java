@@ -315,6 +315,9 @@ public class UpdateDownloader {
         if (url == null || !url.toLowerCase().startsWith(mRequiredScheme + "://")) {
             throw new DownloadException(UpdateError.HTTP, "refusing a " + mRequiredScheme + " download from " + url);
         }
+        if ("https".equals(mRequiredScheme) && !UpdateUrlPolicy.isAllowed(url)) {
+            throw new DownloadException(UpdateError.HTTP, "refusing a download from outside GitHub: " + url);
+        }
     }
 
     private static String resolve(String base, String location) throws DownloadException {

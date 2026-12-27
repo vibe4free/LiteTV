@@ -190,6 +190,17 @@ public class UpdateDownloaderTest {
     }
 
     @Test
+    public void download_refusesAnHttpsUrlOutsideGitHubInProduction() throws Exception {
+        try {
+            new UpdateDownloader().download(mContext, "https://evil.example.com/LiteTV.apk", 1L,
+                    sha256(new byte[0]), null, new AtomicBoolean(false));
+            fail("the production downloader must refuse non-GitHub hosts");
+        } catch (UpdateDownloader.DownloadException e) {
+            assertEquals(UpdateError.HTTP, e.error);
+        }
+    }
+
+    @Test
     public void targetFile_prefersTheInternalCacheWhichNeedsNoPermission() throws Exception {
         File target = UpdateDownloader.targetFile(mContext);
         assertEquals("the internal cache is writable everywhere; shared storage is not",

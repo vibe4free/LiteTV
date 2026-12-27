@@ -145,8 +145,8 @@ public class UpdateManager {
      */
     private synchronized UpdateStatus performCheck(Context appContext) {
         UpdateStatus previous = mStatus;
-        long versionAtStart = mStateVersion.get();
         publish(UpdateStatus.checking());
+        long versionAtStart = mStateVersion.get();
         UpdateStatus status;
         try {
             status = mChecker.check(AppVersion.code(appContext), android.os.Build.SUPPORTED_ABIS);
@@ -173,7 +173,7 @@ public class UpdateManager {
             // That newer state is the truth; publishing this result would roll it back (this is
             // exactly how a finished install ended up looking like "installing").
             Log.i(TAG, "Update check finished late; keeping the newer state " + mStatus.state);
-            return status;
+            return mStatus;
         }
         publish(status);
         return status;
@@ -181,6 +181,7 @@ public class UpdateManager {
 
     private void publish(final UpdateStatus status) {
         mStatus = status;
+        mStateVersion.incrementAndGet();
         if (mListeners.isEmpty()) {
             return;
         }
