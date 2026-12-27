@@ -8,6 +8,7 @@ import com.cabletv.player.util.TlsCompat;
 import com.cabletv.player.update.UpdateManager;
 import com.orhanobut.hawk.Hawk;
 
+import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
 import xyz.doikki.videoplayer.player.VideoViewConfig;
 import xyz.doikki.videoplayer.player.VideoViewManager;
 import xyz.doikki.videoplayer.render.SurfaceRenderViewFactory;
@@ -36,6 +37,14 @@ public class App extends Application {
      * effect on the next launch.
      */
     private void applyPlayerConfiguration() {
+        javax.net.ssl.SSLContext tls = TlsCompat.sslContext();
+        javax.net.ssl.X509TrustManager trustManager = TlsCompat.trustManager();
+        if (tls != null && trustManager != null) {
+            ExoMediaSourceHelper.getInstance(this).setOkClient(
+                    ExoMediaSourceHelper.defaultStreamingClientBuilder()
+                            .sslSocketFactory(tls.getSocketFactory(), trustManager)
+                            .build());
+        }
         VideoViewManager.setConfig(VideoViewConfig.newBuilder()
                 .setRenderViewFactory(AppConfig.getVideoRenderMode() == AppConfig.RENDER_TEXTURE
                         ? TextureRenderViewFactory.create()

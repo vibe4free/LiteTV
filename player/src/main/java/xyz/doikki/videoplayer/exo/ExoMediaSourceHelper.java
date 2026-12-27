@@ -74,6 +74,17 @@ public final class ExoMediaSourceHelper {
         return getMediaSource(uri, headers, false, C.TYPE_HLS);
     }
 
+    public MediaSource getProgressiveMediaSource(String uri, Map<String, String> headers) {
+        return getMediaSource(uri, headers, false, C.TYPE_OTHER);
+    }
+
+    /**
+     * Whether {@link #getMediaSource(String, Map)} initially treats this source as an HLS manifest.
+     */
+    public boolean isHlsSource(String uri, Map<String, String> headers) {
+        return uri != null && inferContentType(uri, headers) == C.TYPE_HLS;
+    }
+
     private MediaSource getMediaSource(String uri, Map<String, String> headers, boolean isCache, int contentType) {
         Uri contentUri = Uri.parse(uri);
         DataSource.Factory factory;
@@ -200,14 +211,17 @@ public final class ExoMediaSourceHelper {
      * Zero reuse removes that class of failure, and a stream connection is not a resource worth
      * pooling anyway: it lives as long as the channel is being watched.
      */
-    private static OkHttpClient defaultStreamingClient() {
+    public static OkHttpClient.Builder defaultStreamingClientBuilder() {
         return new OkHttpClient.Builder()
                 // ConnectionPool requires a positive keep-alive; an explicit zero-duration pool
                 // throws IllegalArgumentException on OkHttp 3.12 (seen on the MiTV). Setting the
                 // pool to zero *connections* is the supported way to disable reuse.
                 .connectionPool(new okhttp3.ConnectionPool(0, 5, java.util.concurrent.TimeUnit.SECONDS))
-                .retryOnConnectionFailure(true)
-                .build();
+                .retryOnConnectionFailure(true);
+    }
+
+    private static OkHttpClient defaultStreamingClient() {
+        return defaultStreamingClientBuilder().build();
     }
 
     private void applyHeaders(Map<String, String> headers) {

@@ -464,12 +464,12 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         if (mRetriedAsProgressive || mInternalPlayer == null || currentPlayPath == null) {
             return false;
         }
-        if (!isParsingError(error) || !isHlsPath(currentPlayPath)) {
+        if (!isParsingError(error) || !mMediaSourceHelper.isHlsSource(currentPlayPath, currentHeaders)) {
             return false;
         }
         mRetriedAsProgressive = true;
         Log.i("Tvbox-runtime", "echo-Exo retry as progressive: " + currentPlayPath);
-        mMediaSource = mMediaSourceHelper.getMediaSource(currentPlayPath,
+        mMediaSource = mMediaSourceHelper.getProgressiveMediaSource(currentPlayPath,
                 copyHeaders(currentHeaders));
         mIsPreparing = true;
         mInternalPlayer.setMediaSource(mMediaSource);
@@ -478,19 +478,11 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         return true;
     }
 
-    private static boolean isHlsPath(String path) {
-        if (path == null) {
-            return false;
-        }
-        String lower = path.toLowerCase(java.util.Locale.US);
-        return lower.contains(".m3u8") || lower.contains("type=hls") || lower.contains("format=hls");
-    }
-
     private boolean retryAsHls(PlaybackException error) {
         if (mRetriedAsHls || mInternalPlayer == null || currentPlayPath == null) {
             return false;
         }
-        if (!isParsingError(error)) {
+        if (!isParsingError(error) || mMediaSourceHelper.isHlsSource(currentPlayPath, currentHeaders)) {
             return false;
         }
         mRetriedAsHls = true;
