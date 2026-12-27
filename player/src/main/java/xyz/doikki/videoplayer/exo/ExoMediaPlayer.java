@@ -2,6 +2,7 @@ package xyz.doikki.videoplayer.exo;
 
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
+import android.os.Handler;
 import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -16,8 +17,12 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.RenderersFactory;
+import androidx.media3.exoplayer.Renderer;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.DefaultAnalyticsCollector;
+import androidx.media3.exoplayer.audio.AudioRendererEventListener;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
@@ -122,8 +127,45 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
      * and insisting on hardware is for the opposite case: a soft fallback that looks worse than
      * failing loudly.
      */
-    static RenderersFactory createRenderersFactory(Context context) {        int mode = VideoViewManager.getConfig().mVideoDecodeMode;
-        DefaultRenderersFactory factory = new DefaultRenderersFactory(context)
+    public static RenderersFactory createRenderersFactory(Context context) {
+        int mode = VideoViewManager.getConfig().mVideoDecodeMode;
+        DefaultRenderersFactory factory = new DefaultRenderersFactory(context) {
+            @Override
+            protected void buildAudioRenderers(
+                    Context ctx,
+                    @ExtensionRendererMode int extensionRendererMode,
+                    MediaCodecSelector mediaCodecSelector,
+                    boolean enableDecoderFallback,
+                    AudioSink audioSink,
+                    Handler eventHandler,
+                    AudioRendererEventListener eventListener,
+                    ArrayList<Renderer> out) {
+                int startIndex = out.size();
+                super.buildAudioRenderers(
+                        ctx,
+                        extensionRendererMode,
+                        mediaCodecSelector,
+                        enableDecoderFallback,
+                        audioSink,
+                        eventHandler,
+                        eventListener,
+                        out);
+                if (extensionRendererMode == EXTENSION_RENDERER_MODE_OFF) {
+                    return;
+                }
+                int insertIndex = out.size();
+                if (extensionRendererMode == EXTENSION_RENDERER_MODE_PREFER) {
+                    insertIndex = startIndex;
+                    for (int i = startIndex; i < out.size(); i++) {
+                        if (out.get(i) instanceof MediaCodecAudioRenderer) {
+                            insertIndex = i;
+                            break;
+                        }
+                    }
+                }
+                out.add(insertIndex, new Mp2AudioRenderer(eventHandler, eventListener, audioSink));
+            }
+        }
                 .setEnableDecoderFallback(mode != VideoViewConfig.DECODE_HARDWARE)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
         MediaCodecSelector selector = createCodecSelector(mode);
