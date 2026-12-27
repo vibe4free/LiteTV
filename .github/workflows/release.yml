@@ -224,7 +224,19 @@ jobs:
           done
 
           echo "=== Generating update.json ==="
-          scripts/make-update-json.sh "${VERSION_NAME}" "${VERSION_CODE}" "${STAGE_DIR}" "${RELEASE_TAG}"
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          rm -f "$NOTES_FILE"
+          if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            tag_body="$(git tag -l --format='%(contents)' "${RELEASE_TAG}")"
+            if [ -n "${tag_body//[[:space:]]/}" ]; then
+              printf '%s\n' "$tag_body" > "$NOTES_FILE"
+            fi
+          fi
+          if [ -s "$NOTES_FILE" ]; then
+            scripts/make-update-json.sh "${VERSION_NAME}" "${VERSION_CODE}" "${STAGE_DIR}" "${RELEASE_TAG}" "$NOTES_FILE"
+          else
+            scripts/make-update-json.sh "${VERSION_NAME}" "${VERSION_CODE}" "${STAGE_DIR}" "${RELEASE_TAG}"
+          fi
 
           echo "=== Validating update.json ==="
           STAGE_DIR="$STAGE_DIR" VERSION_NAME="$VERSION_NAME" VERSION_CODE="$VERSION_CODE" RELEASE_TAG="$RELEASE_TAG" \
@@ -297,11 +309,20 @@ jobs:
         run: |
           set -euo pipefail
           STAGE_DIR="$RUNNER_TEMP/release-assets"
-          gh release create "$RELEASE_TAG" \
-            --title "LiteTV ${RELEASE_TAG}" \
-            --generate-notes \
-            "${STAGE_DIR}"/LiteTV-v"${VERSION_NAME}"-*.apk \
-            "${STAGE_DIR}/update.json"
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          if [ -s "$NOTES_FILE" ]; then
+            gh release create "$RELEASE_TAG" \
+              --title "LiteTV ${RELEASE_TAG}" \
+              --notes-file "$NOTES_FILE" \
+              "${STAGE_DIR}"/LiteTV-v"${VERSION_NAME}"-*.apk \
+              "${STAGE_DIR}/update.json"
+          else
+            gh release create "$RELEASE_TAG" \
+              --title "LiteTV ${RELEASE_TAG}" \
+              --generate-notes \
+              "${STAGE_DIR}"/LiteTV-v"${VERSION_NAME}"-*.apk \
+              "${STAGE_DIR}/update.json"
+          fi
 
       - name: Write job summary
         if: always()
