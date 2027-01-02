@@ -20,6 +20,7 @@ import java.io.Reader;
 import java.io.Writer;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.GregorianCalendar;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -311,11 +312,14 @@ public class EpgCache {
         return localDayNumber(first) == localDayNumber(second);
     }
 
-    /** Monotonic local calendar day (year*372 + day-of-year), stable across midnight. */
+    /** Local calendar days since 1970-01-01, consecutive across year and DST changes. */
     public static long localDayNumber(long millis) {
-        Calendar calendar = Calendar.getInstance();
+        Calendar calendar = new GregorianCalendar();
         calendar.setTimeInMillis(millis);
-        return calendar.get(Calendar.YEAR) * 372L + calendar.get(Calendar.DAY_OF_YEAR);
+        return EpgManager.daysFromEpoch(
+                calendar.get(Calendar.YEAR),
+                calendar.get(Calendar.MONTH) + 1,
+                calendar.get(Calendar.DAY_OF_MONTH));
     }
 
     /** Key used in the fetched-day manifest and the UI's day selection. */
