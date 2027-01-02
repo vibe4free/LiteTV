@@ -1096,7 +1096,7 @@ public class EpgManager {
     }
 
     /** Days between 1970-01-01 and the given civil date (proleptic Gregorian). */
-    private static long daysFromEpoch(int year, int month, int day) {
+    static long daysFromEpoch(int year, int month, int day) {
         long y = year - (month <= 2 ? 1 : 0);
         long era = (y >= 0 ? y : y - 399) / 400;
         long yearOfEra = y - era * 400;

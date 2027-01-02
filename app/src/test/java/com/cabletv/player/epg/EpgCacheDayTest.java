@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.GregorianCalendar;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,6 +115,18 @@ public class EpgCacheDayTest {
         writer.close();
 
         assertNull("v3 cache must be ignored so it is refetched", mCache.loadPrograms());
+    }
+
+    @Test
+    public void localDayNumbersStayConsecutiveAcrossNewYear() {
+        for (int year : new int[] {2026, 2028}) {
+            long dec31 = new GregorianCalendar(year, Calendar.DECEMBER, 31, 23, 59).getTimeInMillis();
+            long jan1 = new GregorianCalendar(year + 1, Calendar.JANUARY, 1).getTimeInMillis();
+            long jan6 = new GregorianCalendar(year + 1, Calendar.JANUARY, 6).getTimeInMillis();
+
+            assertEquals(1, EpgCache.localDayNumber(jan1) - EpgCache.localDayNumber(dec31));
+            assertEquals(6, EpgCache.localDayNumber(jan6) - EpgCache.localDayNumber(dec31));
+        }
     }
 
     @Test
